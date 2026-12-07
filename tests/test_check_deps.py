@@ -33,6 +33,9 @@ class CheckDependenciesTest(unittest.TestCase):
             {entry["platform"] for entry in matrix},
             {platform["platform"] for platform in check_deps.PLATFORMS},
         )
+        self.assertNotIn(
+            "arm-32-linux", {platform["platform"] for platform in check_deps.PLATFORMS}
+        )
 
 
 if __name__ == "__main__":
