@@ -19,7 +19,6 @@ pip install halide-llvm==21.1.8 \
 | Linux x86-64   | `manylinux_2_28_x86_64`  |
 | Linux x86-32   | `manylinux_2_28_i686`    |
 | Linux AArch64  | `manylinux_2_28_aarch64` |
-| Linux ARMv7    | `manylinux_2_31_armv7l`  |
 | macOS x86-64   | `macosx_11_0_x86_64`     |
 | macOS ARM64    | `macosx_11_0_arm64`      |
 | Windows x86-64 | `win_amd64`              |
@@ -155,7 +154,6 @@ Pre-configured toolchain files are provided in `toolchains/`:
 |------------------------|----------------------------------------------------|
 | `x86-64-linux.cmake`   | Linux x86-64 (native)                              |
 | `x86-32-linux.cmake`   | Linux x86-32 (cross-compile)                       |
-| `arm-32-linux.cmake`   | Linux arm-32 (cross-compile)                       |
 | `arm-64-linux.cmake`   | Linux arm-64 (native)                              |
 | `x86-64-macos.cmake`   | macOS x86-64 (native)                              |
 | `arm-64-macos.cmake`   | macOS arm-64 (native, Apple Silicon)               |

@@ -112,8 +112,8 @@ jobs:
           pip install wheel
           wheel tags --platform-tag ${{ matrix.wheel_plat }} --remove dist/*.whl
 
-      # i686 and armv7l use Docker because the manylinux images cannot run
-      # actions/checkout's Node runtime on those architectures.
+      # i686 uses Docker because the manylinux image cannot run
+      # actions/checkout's Node runtime on that architecture.
       - name: Build wheel (docker)
         if: matrix.docker_image
         run: |

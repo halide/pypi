@@ -7,7 +7,7 @@
 # Platforms:
 #   local (default): host macOS target local build, host Linux target Docker manylinux
 #   x86-64-macos | arm-64-macos: local build
-#   x86-64-linux | x86-32-linux | arm-64-linux | arm-32-linux: Docker manylinux build
+#   x86-64-linux | x86-32-linux | arm-64-linux: Docker manylinux build
 
 set -euo pipefail
 
@@ -22,7 +22,6 @@ Platforms:
   x86-64-linux        manylinux_2_28_x86_64 (Docker)
   x86-32-linux        manylinux_2_28_i686 (Docker)
   arm-64-linux        manylinux_2_28_aarch64 (Docker)
-  arm-32-linux        manylinux_2_31_armv7l (Docker)
 USAGE
 }
 
@@ -119,9 +118,6 @@ run_linux_docker_build() {
   arm-64-linux)
     image="quay.io/pypa/manylinux_2_28_aarch64"
     ;;
-  arm-32-linux)
-    image="quay.io/pypa/manylinux_2_31_armv7l"
-    ;;
   *)
     echo "error: unsupported Linux Docker platform: $platform" >&2
     exit 1
@@ -178,7 +174,7 @@ case "$PLATFORM" in
 x86-64-macos|arm-64-macos)
   run_local_macos_build "$PLATFORM"
   ;;
-x86-64-linux|x86-32-linux|arm-64-linux|arm-32-linux)
+x86-64-linux|x86-32-linux|arm-64-linux)
   run_linux_docker_build "$PLATFORM"
   ;;
 *)
