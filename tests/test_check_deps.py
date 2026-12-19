@@ -34,6 +34,33 @@ class CheckDependenciesTest(unittest.TestCase):
             {platform["platform"] for platform in check_deps.PLATFORMS},
         )
 
+    def test_select_platforms_filters_and_rejects_unknown_names(self):
+        selected = check_deps.select_platforms(["x86-64-linux"])
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["platform"], "x86-64-linux")
+
+        with self.assertRaises(ValueError):
+            check_deps.select_platforms(["not-a-platform"])
+
+    def test_missing_package_matrix_respects_platform_subset(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            v8 = Path(temporary_directory) / "v8"
+            v8.mkdir()
+            (v8 / "pyproject.toml").write_text(
+                '[project]\nname = "halide-v8"\nversion = "12.4.254.21"\n'
+            )
+
+            matrix = check_deps.missing_package_matrix(
+                [v8],
+                lambda _: False,
+                platforms=check_deps.select_platforms(["x86-64-linux"]),
+            )
+
+        self.assertEqual(len(matrix), 1)
+        self.assertEqual(matrix[0]["pkg"], "v8")
+        self.assertEqual(matrix[0]["platform"], "x86-64-linux")
+        self.assertEqual(matrix[0]["manylinux_plat"], "manylinux_2_28_x86_64")
+
 
 if __name__ == "__main__":
     unittest.main()

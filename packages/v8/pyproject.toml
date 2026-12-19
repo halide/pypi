@@ -1,0 +1,40 @@
+[build-system]
+requires = ["scikit-build-core~=0.11.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "halide-v8"
+version = "12.4.254.21"
+description = "Static monolithic V8 distribution for Halide"
+maintainers = [{ name = "Alex Reinking", email = "reinking@google.com" }]
+license = "BSD-3-Clause"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+halide-v8 = "halide_v8:main"
+
+[tool.scikit-build]
+cmake.version = ">=3.28"
+cmake.source-dir = "."
+cmake.build-type = "Release"
+build-dir = "build/{wheel_tag}"
+
+# Include the Python helper module
+wheel.packages = ["src/halide_v8"]
+
+# Install V8 into halide_v8/data/ so the Python module and CLI can find it
+wheel.install-dir = "halide_v8/data"
+
+# No Python extension modules, so use py3-none tag instead of cpXYZ
+wheel.py-api = "py3"
+
+[tool.halide-v8]
+# Pinned depot-tools-free V8 source recipe (adapted from jeroen/build-v8-static).
+# Node.js 22.18.0 bundles V8 12.4.254.21, compatible with Halide's C++17 WasmExecutor.
+node_version = "22.18.0"
+node_tarball_url = "https://github.com/nodejs/node/archive/refs/tags/v22.18.0.tar.gz"
+gn_repo = "https://gn.googlesource.com/gn"
+gn_commit = "59c4bb920542ee903ee1df39097ae024e2e8226f"
+chromium_build_repo = "https://chromium.googlesource.com/chromium/src/build.git"
+chromium_build_commit = "bca39698b291b392f0b4336857caf929c603ada3"

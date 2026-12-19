@@ -1,0 +1,158 @@
+name: Build V8 wheels
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/v8/**
+      - .github/workflows/build-v8.yml
+  workflow_dispatch: {}
+
+jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
+  check:
+    name: Check for an existing release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build a matrix for a missing package version
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # halide-v8 currently targets Linux x86-64 only, matching Halide's V8 CI matrix.
+        run: python3 scripts/check_deps.py --platform x86-64-linux packages/v8
+
+  build:
+    name: ${{ matrix.pkg }} / ${{ matrix.platform }}
+    needs: [check, validate]
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
+    env:
+      CMAKE_GENERATOR: Ninja
+    steps:
+      - uses: actions/checkout@v4
+
+      # Keep GCC 12 for manylinux builds: newer libstdc++ symbols are not
+      # repaired by auditwheel and break consumers with older toolchains.
+      # glib2-devel provides pkg-config/glib-2.0 queried by Chromium's build/ GN files.
+      - name: Set up GCC 12, build dependencies, and Python (manylinux)
+        run: |
+          yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++ glib2-devel libatomic
+          echo "/opt/rh/gcc-toolset-12/root/usr/bin" >> "$GITHUB_PATH"
+          echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure Ninja is available
+        run: command -v ninja >/dev/null || pip install ninja
+
+      - name: Build wheel
+        run: pip wheel packages/v8 -w dist/ -v
+
+      - name: Repair wheel (auditwheel)
+        run: |
+          pip install auditwheel
+          OUTPUT=$(auditwheel repair --plat "${{ matrix.manylinux_plat }}" -w dist/ dist/*.whl 2>&1) || {
+            echo "$OUTPUT"
+            echo "$OUTPUT" | grep -q "does not look like a platform wheel" \
+              && pip install wheel && wheel tags --platform-tag "${{ matrix.manylinux_plat }}" --remove dist/*.whl \
+              || exit 1
+          }
+          rm -f dist/*-linux_*.whl
+
+      - name: Verify wheel contents and installed smoke test
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "Expected exactly one wheel in dist/, found ${#wheels[@]}" >&2
+            exit 1
+          fi
+          wheel="${wheels[0]}"
+
+          python3 packages/v8/build_v8.py \
+            --pyproject packages/v8/pyproject.toml \
+            --verify-wheel "$wheel"
+
+          python3 -m venv /tmp/v8-smoke-venv
+          /tmp/v8-smoke-venv/bin/pip install --no-deps --no-index "$wheel"
+
+          V8_PREFIX="$(/tmp/v8-smoke-venv/bin/halide-v8 --prefix)"
+          V8_INCLUDEDIR="$(/tmp/v8-smoke-venv/bin/halide-v8 --includedir)"
+          V8_LIBDIR="$(/tmp/v8-smoke-venv/bin/halide-v8 --libdir)"
+          V8_LIBRARY="$(/tmp/v8-smoke-venv/bin/halide-v8 --library)"
+          V8_CMAKEDIR="$(/tmp/v8-smoke-venv/bin/halide-v8 --cmakedir)"
+          V8_VERSION="$(/tmp/v8-smoke-venv/bin/halide-v8 --version)"
+          echo "Installed halide-v8 ${V8_VERSION} at ${V8_PREFIX}"
+          test -f "${V8_INCLUDEDIR}/v8.h"
+          test -f "${V8_LIBDIR}/libv8_monolith.a"
+          test -f "${V8_LIBRARY}"
+          test -f "${V8_CMAKEDIR}/V8Config.cmake"
+
+          # Verify zero GDB-JIT symbols, zero R_X86_64_TPOFF32 relocations, and
+          # a C++17 shared-library (.so) link + Wasm execution test.
+          python3 packages/v8/build_v8.py --verify-prefix "$V8_PREFIX"
+
+          # Verify CMake discovery via both V8_ROOT (FindV8.cmake semantics) and V8Config.cmake.
+          mkdir -p /tmp/v8-cmake-smoke
+          cat <<'EOF' > /tmp/v8-cmake-smoke/CMakeLists.txt
+          cmake_minimum_required(VERSION 3.28)
+          project(v8_cmake_smoke LANGUAGES CXX)
+          find_path(TEST_V8_INCLUDE_DIR v8.h REQUIRED)
+          find_library(TEST_V8_LIBRARY NAMES v8_monolith REQUIRED)
+          find_package(V8 CONFIG REQUIRED)
+          if (NOT TARGET V8::V8)
+              message(FATAL_ERROR "V8Config.cmake did not define V8::V8")
+          endif ()
+          EOF
+          V8_ROOT="$V8_PREFIX" CMAKE_PREFIX_PATH="$V8_PREFIX" \
+            cmake -S /tmp/v8-cmake-smoke -B /tmp/v8-cmake-smoke/build
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.pkg }}-${{ matrix.platform }}
+          path: dist/*.whl
+
+  publish:
+    name: Publish V8 release
+    needs: [check, build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          DIST_DIR: dist
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_releases.py
+
+  rebuild-index:
+    needs: publish
+    uses: ./.github/workflows/rebuild-index.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
