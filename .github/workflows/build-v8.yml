@@ -45,6 +45,7 @@ jobs:
       matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
     env:
       CMAKE_GENERATOR: Ninja
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
