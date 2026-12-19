@@ -53,7 +53,7 @@ jobs:
       # glib2-devel provides pkg-config/glib-2.0 queried by Chromium's build/ GN files.
       - name: Set up GCC 12, build dependencies, and Python (manylinux)
         run: |
-          yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++ glib2-devel libatomic
+          yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++ gcc-toolset-12-libatomic-devel glib2-devel libatomic
           echo "/opt/rh/gcc-toolset-12/root/usr/bin" >> "$GITHUB_PATH"
           echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
 
