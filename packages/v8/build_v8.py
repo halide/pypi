@@ -326,7 +326,9 @@ def _download_with_retries(url: str, dest: Path, attempts: int = 5) -> None:
         except (urllib.error.URLError, OSError) as exc:
             tmp_dest.unlink(missing_ok=True)
             if attempt == attempts:
-                raise RuntimeError(f"Failed to download {effective_url}: {exc}") from exc
+                raise RuntimeError(
+                    f"Failed to download {effective_url}: {exc}"
+                ) from exc
             delay = min(15 * attempt, 60)
             if isinstance(exc, urllib.error.HTTPError) and exc.headers:
                 retry_after = exc.headers.get("Retry-After")
