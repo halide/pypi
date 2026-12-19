@@ -132,7 +132,7 @@ jobs:
   publish:
     name: Publish V8 release
     needs: [check, build]
-    if: needs.build.result == 'success'
+    if: needs.build.result == 'success' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
