@@ -12,7 +12,9 @@ on:
       - tests/**
       - packages/**/pyproject.toml
       - packages/**/CMakeLists.txt
+      - packages/**/cmake/**
       - packages/**/toolchains/**
+      - packages/**/*.py
   pull_request:
     paths:
       - .github/actions/publish-releases/**
@@ -23,7 +25,9 @@ on:
       - tests/**
       - packages/**/pyproject.toml
       - packages/**/CMakeLists.txt
+      - packages/**/cmake/**
       - packages/**/toolchains/**
+      - packages/**/*.py
 
 jobs:
   validate:
@@ -41,7 +45,8 @@ jobs:
         run: >
           python3 scripts/validate_package_metadata.py
           packages/flatbuffers/pyproject.toml
+          packages/v8/pyproject.toml
           packages/wabt/pyproject.toml
           packages/zlib/pyproject.toml
       - name: Validate Python sources
-        run: python3 -m compileall -q generate_index.py scripts packages/halide-llvm
+        run: python3 -m compileall -q generate_index.py scripts packages/halide-llvm packages/v8

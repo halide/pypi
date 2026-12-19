@@ -1,0 +1,18 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+set_and_check(V8_INCLUDE_DIR "@PACKAGE_HALIDE_V8_INSTALL_INCLUDEDIR@")
+set_and_check(V8_LIBRARY "@PACKAGE_HALIDE_V8_INSTALL_LIBDIR@/libv8_monolith.a")
+
+if (NOT TARGET V8::V8)
+    add_library(V8::V8 STATIC IMPORTED)
+    set_target_properties(V8::V8 PROPERTIES
+        IMPORTED_LOCATION "${V8_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${V8_INCLUDE_DIR}"
+        INTERFACE_LINK_LIBRARIES "Threads::Threads;${CMAKE_DL_LIBS}"
+    )
+endif ()
+
+check_required_components(V8)

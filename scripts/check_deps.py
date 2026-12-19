@@ -3,9 +3,9 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
-import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable
@@ -60,9 +60,25 @@ def project_identity(package_dir: Path) -> tuple[str, str]:
     return project["name"], project["version"]
 
 
+def select_platforms(
+    platform_names: Iterable[str] | None = None,
+) -> tuple[dict[str, object], ...]:
+    if not platform_names:
+        return PLATFORMS
+    requested = list(platform_names)
+    by_name = {str(platform["platform"]): platform for platform in PLATFORMS}
+    unknown = [name for name in requested if name not in by_name]
+    if unknown:
+        raise ValueError(f"Unknown platform(s): {', '.join(unknown)}")
+    return tuple(by_name[name] for name in requested)
+
+
 def missing_package_matrix(
-    packages: Iterable[Path], release_exists: Callable[[str], bool]
+    packages: Iterable[Path],
+    release_exists: Callable[[str], bool],
+    platforms: Iterable[dict[str, object]] = PLATFORMS,
 ) -> list[dict[str, object]]:
+    selected_platforms = tuple(platforms)
     matrix: list[dict[str, object]] = []
     for package in packages:
         name, version = project_identity(package)
@@ -70,7 +86,9 @@ def missing_package_matrix(
         needed = not release_exists(tag)
         print(f"{tag}: {'needed' if needed else 'already released'}")
         if needed:
-            matrix.extend({"pkg": package.name, **platform} for platform in PLATFORMS)
+            matrix.extend(
+                {"pkg": package.name, **platform} for platform in selected_platforms
+            )
     return matrix
 
 
@@ -91,13 +109,31 @@ def github_release_exists(tag: str) -> bool:
         raise
 
 
+def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Build the dependency-wheel matrix for missing package releases."
+    )
+    parser.add_argument(
+        "--platform",
+        action="append",
+        dest="platforms",
+        help="Restrict the matrix to the specified platform (repeatable).",
+    )
+    parser.add_argument(
+        "packages",
+        nargs="+",
+        type=Path,
+        help="One or more package directories.",
+    )
+    return parser.parse_args(arguments)
+
+
 def main(arguments: list[str] | None = None) -> None:
-    package_paths = [
-        Path(path) for path in (arguments if arguments is not None else sys.argv[1:])
-    ]
-    if not package_paths:
-        sys.exit("Pass one or more package directories")
-    matrix = missing_package_matrix(package_paths, github_release_exists)
+    parsed = parse_args(arguments)
+    platforms = select_platforms(parsed.platforms)
+    matrix = missing_package_matrix(
+        parsed.packages, github_release_exists, platforms=platforms
+    )
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"should_build={'true' if matrix else 'false'}\n")
         output.write(

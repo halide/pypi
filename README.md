@@ -8,6 +8,9 @@ them.
 ## Layout
 
 - `packages/halide-llvm/` builds `halide-llvm` from an LLVM ref.
+- `packages/v8/` builds `halide-v8` (static monolithic `libv8_monolith.a` +
+  headers for Linux x86-64) without `depot_tools` from a pinned Node.js LTS
+  source tarball.
 - `packages/flatbuffers/`, `packages/wabt/`, and `packages/zlib/` build
   Halide's pinned C++ dependency wheels. Their `repo/` directories are pinned
   upstream submodules.
@@ -48,12 +51,25 @@ HALIDE_LLVM_REF=llvmorg-21.1.8 \
   pip wheel packages/halide-llvm -w dist
 ```
 
+On Linux x86-64 (with GCC, Ninja, `pkg-config`, and `glib2-devel` /
+`libglib2.0-dev`), build the static V8 wheel with:
+
+```sh
+pip wheel packages/v8 -w dist -v
+```
+
+See `packages/v8/README.md` for details on the pinned V8 build recipe and
+post-build verification checks.
+
 ## Publishing and index deployment
 
 `Build FlatBuffers wheels`, `Build WABT wheels`, and `Build zlib wheels` run
 independently for their respective package-path changes and manual dispatch. Each checks whether its
 package version already has a release, then builds only a missing version
-across the supported platform matrix. `Build LLVM wheels` is intentionally
+across the supported platform matrix. `Build V8 wheels` follows the same
+version-check and publishing flow for `packages/v8/**`, restricted to Linux
+x86-64 to match Halide's V8 CI matrix and gated on post-build ELF/symbol and
+shared-library link verification. `Build LLVM wheels` is intentionally
 separate: it runs weekly or by manual dispatch with an arbitrary `llvm_ref`,
 and only publishes after every platform build passes.
 
