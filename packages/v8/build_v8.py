@@ -18,6 +18,7 @@ import argparse
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -274,7 +275,7 @@ def _run(
     env: dict[str, str] | None = None,
     capture_output: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    print(f"[build_v8] $ {' '.join(command)}", flush=True)
+    print(f"[build_v8] $ {shlex.join(command)}", flush=True)
     return subprocess.run(
         command,
         cwd=cwd,
@@ -609,7 +610,7 @@ def verify_archive_elf(archive_path: Path) -> None:
 
 def verify_shared_library_smoke(prefix: Path, cxx: str | None = None) -> None:
     """Link libv8_monolith.a into a C++17 shared library (.so), dlopen it, and run Wasm."""
-    compiler = cxx or os.environ.get("CXX") or "g++"
+    compiler_cmd = shlex.split(cxx or os.environ.get("CXX") or "g++") or ["g++"]
     include_dir = prefix / "include"
     archive_path = prefix / "lib" / "libv8_monolith.a"
 
@@ -625,7 +626,7 @@ def verify_shared_library_smoke(prefix: Path, cxx: str | None = None) -> None:
 
         _run(
             [
-                compiler,
+                *compiler_cmd,
                 "-std=c++17",
                 "-fPIC",
                 "-shared",
@@ -641,7 +642,7 @@ def verify_shared_library_smoke(prefix: Path, cxx: str | None = None) -> None:
         )
         _run(
             [
-                compiler,
+                *compiler_cmd,
                 "-std=c++17",
                 str(main_src),
                 "-ldl",

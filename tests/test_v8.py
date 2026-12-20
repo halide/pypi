@@ -275,6 +275,23 @@ class HalideV8PackageTest(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), "12.4.254.21")
 
+    def test_verify_shared_library_smoke_splits_cxx_flags(self):
+        commands: list[list[str]] = []
+
+        def fake_run(command, **kwargs):
+            commands.append(list(command))
+
+        with (
+            tempfile.TemporaryDirectory() as temporary_directory,
+            mock.patch.dict("os.environ", {"CXX": "g++ -pthread"}),
+            mock.patch.object(build_v8, "_run", side_effect=fake_run),
+        ):
+            build_v8.verify_shared_library_smoke(Path(temporary_directory))
+
+        self.assertEqual(len(commands), 3)
+        self.assertEqual(commands[0][:3], ["g++", "-pthread", "-std=c++17"])
+        self.assertEqual(commands[1][:3], ["g++", "-pthread", "-std=c++17"])
+
 
 if __name__ == "__main__":
     unittest.main()
