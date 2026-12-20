@@ -18,6 +18,7 @@ import argparse
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -274,7 +275,7 @@ def _run(
     env: dict[str, str] | None = None,
     capture_output: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    print(f"[build_v8] $ {' '.join(command)}", flush=True)
+    print(f"[build_v8] $ {shlex.join(command)}", flush=True)
     return subprocess.run(
         command,
         cwd=cwd,
@@ -285,18 +286,37 @@ def _run(
     )
 
 
-def _download_with_retries(url: str, dest: Path, attempts: int = 3) -> None:
+def _github_tarball_api_url(url: str) -> str | None:
+    """Rewrite github.com/<owner>/<repo>/archive/refs/tags/<tag>.tar.gz to API URL."""
+    match = re.fullmatch(
+        r"https://github\.com/([^/]+/[^/]+)/archive/refs/tags/([^/]+)\.tar\.gz",
+        url,
+    )
+    if match:
+        return f"https://api.github.com/repos/{match.group(1)}/tarball/{match.group(2)}"
+    return None
+
+
+def _download_with_retries(url: str, dest: Path, attempts: int = 5) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_dest = dest.with_suffix(dest.suffix + ".part")
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    api_url = _github_tarball_api_url(url) if token else None
+    effective_url = api_url or url
+
     for attempt in range(1, attempts + 1):
         try:
             print(
-                f"[build_v8] Downloading {url} (attempt {attempt}/{attempts})...",
+                f"[build_v8] Downloading {effective_url} (attempt {attempt}/{attempts})...",
                 flush=True,
             )
-            req = urllib.request.Request(
-                url, headers={"User-Agent": "halide-v8-builder"}
-            )
+            headers = {"User-Agent": "halide-v8-builder"}
+            if token and effective_url.startswith(
+                ("https://api.github.com/", "https://github.com/")
+            ):
+                headers["Authorization"] = f"Bearer {token}"
+                headers["Accept"] = "application/vnd.github+json"
+            req = urllib.request.Request(effective_url, headers=headers)
             with (
                 urllib.request.urlopen(req, timeout=600) as response,
                 tmp_dest.open("wb") as out,
@@ -307,20 +327,33 @@ def _download_with_retries(url: str, dest: Path, attempts: int = 3) -> None:
         except (urllib.error.URLError, OSError) as exc:
             tmp_dest.unlink(missing_ok=True)
             if attempt == attempts:
-                raise RuntimeError(f"Failed to download {url}: {exc}") from exc
-            print(f"[build_v8] Download failed ({exc}), retrying in 10s...", flush=True)
-            time.sleep(10)
+                raise RuntimeError(
+                    f"Failed to download {effective_url}: {exc}"
+                ) from exc
+            delay = min(15 * attempt, 60)
+            if isinstance(exc, urllib.error.HTTPError) and exc.headers:
+                retry_after = exc.headers.get("Retry-After")
+                if retry_after and retry_after.isdigit():
+                    delay = min(int(retry_after), 120)
+            print(
+                f"[build_v8] Download failed ({exc}), retrying in {delay}s...",
+                flush=True,
+            )
+            time.sleep(delay)
 
 
 def _tarball_top_dir(tarball: Path) -> str:
     with tarfile.open(tarball, mode="r:*") as tar:
-        first = tar.next()
-        if first is None:
-            raise RuntimeError(f"Tarball {tarball} is empty")
-        top = first.name.split("/", 1)[0]
-        if not top:
-            raise RuntimeError(f"Unexpected leading path in tarball: {first.name!r}")
-        return top
+        for member in tar:
+            if (
+                member.type in {tarfile.XGLTYPE, tarfile.XHDTYPE}
+                or member.name == "pax_global_header"
+            ):
+                continue
+            top = member.name.lstrip("./").split("/", 1)[0]
+            if top:
+                return top
+    raise RuntimeError(f"Tarball {tarball} has no top-level directory entry")
 
 
 def fetch_and_extract_v8(config: V8BuildConfig, work_dir: Path) -> Path:
@@ -577,7 +610,7 @@ def verify_archive_elf(archive_path: Path) -> None:
 
 def verify_shared_library_smoke(prefix: Path, cxx: str | None = None) -> None:
     """Link libv8_monolith.a into a C++17 shared library (.so), dlopen it, and run Wasm."""
-    compiler = cxx or os.environ.get("CXX") or "g++"
+    compiler_cmd = shlex.split(cxx or os.environ.get("CXX") or "g++") or ["g++"]
     include_dir = prefix / "include"
     archive_path = prefix / "lib" / "libv8_monolith.a"
 
@@ -593,7 +626,7 @@ def verify_shared_library_smoke(prefix: Path, cxx: str | None = None) -> None:
 
         _run(
             [
-                compiler,
+                *compiler_cmd,
                 "-std=c++17",
                 "-fPIC",
                 "-shared",
@@ -609,7 +642,7 @@ def verify_shared_library_smoke(prefix: Path, cxx: str | None = None) -> None:
         )
         _run(
             [
-                compiler,
+                *compiler_cmd,
                 "-std=c++17",
                 str(main_src),
                 "-ldl",
