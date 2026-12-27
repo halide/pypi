@@ -2,7 +2,10 @@ name: Build LLVM wheels
 
 on:
   schedule:
-    - cron: "0 0 * * 0"
+    # Run Saturday off-peak rather than Sunday 00:00 UTC (GitHub's busiest cron
+    # slot, which regularly delays runs by 5-13 hours) and avoid colliding with
+    # halide/Halide's Wednesday cache warm-up.
+    - cron: "37 3 * * 6"
   workflow_dispatch:
     inputs:
       llvm_ref:
@@ -19,6 +22,7 @@ jobs:
   check:
     name: Check for existing wheels
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -26,7 +30,7 @@ jobs:
       matrix: ${{ steps.check.outputs.matrix }}
       platform_count: ${{ steps.check.outputs.platform_count }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # On workflow_dispatch, inputs.llvm_ref pins a single ref. On the
       # weekly schedule it's unset, so check_llvm.py auto-discovers main plus
@@ -44,6 +48,7 @@ jobs:
     if: needs.check.outputs.should_build == 'true'
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
+    timeout-minutes: 360
     permissions:
       contents: read
     strategy:
@@ -59,7 +64,7 @@ jobs:
       CMAKE_GENERATOR: Ninja
       MACOSX_DEPLOYMENT_TARGET: "11"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Keep GCC 12 for manylinux builds: newer libstdc++ symbols are not
       # repaired by auditwheel and break consumers with older toolchains.
@@ -72,7 +77,7 @@ jobs:
 
       - name: Set up Python
         if: ${{ !matrix.container && !matrix.docker_image }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -99,10 +104,14 @@ jobs:
           python -m zipfile -e zlib-wheel/halide_zlib-*.whl zlib-stage
           python -c 'import pathlib; print("ZLIB_ROOT=" + str(pathlib.Path("zlib-stage/halide-zlib").resolve()))' >> "$GITHUB_ENV"
 
+      # Pass --no-deps so pip wheel builds only halide-llvm into dist/ rather
+      # than also downloading runtime dependency wheels (halide-zlib) there,
+      # which breaks auditwheel repair and pollutes retagging/publishing.
+      # Build isolation still installs build-system.requires (including halide-zlib).
       - name: Build wheel
         if: ${{ !matrix.docker_image }}
         run: >
-          pip wheel . -w dist/ -v
+          pip wheel --no-deps . -w dist/ -v
           --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/${{ matrix.toolchain }}
 
       - name: Retag wheel
@@ -110,7 +119,7 @@ jobs:
         shell: bash
         run: |
           pip install wheel
-          wheel tags --platform-tag ${{ matrix.wheel_plat }} --remove dist/*.whl
+          wheel tags --platform-tag ${{ matrix.wheel_plat }} --remove dist/halide_llvm-*.whl
 
       # i686 uses Docker because the manylinux image cannot run
       # actions/checkout's Node runtime on that architecture.
@@ -129,14 +138,14 @@ jobs:
                 export PATH="/opt/rh/gcc-toolset-12/root/usr/bin:$PATH"
               fi
               export PATH="/opt/python/cp312-cp312/bin:$PATH"
-              pip wheel . -w dist/ -v --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/${{ matrix.toolchain }}
+              pip wheel --no-deps . -w dist/ -v --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/${{ matrix.toolchain }}
             '
 
       - name: Repair wheel (auditwheel)
         if: ${{ matrix.manylinux_plat && !matrix.docker_image }}
         run: |
           pip install auditwheel
-          auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/*.whl
+          auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/halide_llvm-*.whl
           rm -f dist/*-linux_*.whl
 
       - name: Repair wheel (auditwheel/docker)
@@ -147,15 +156,26 @@ jobs:
               set -euo pipefail
               export PATH="/opt/python/cp312-cp312/bin:$PATH"
               pip install auditwheel
-              auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/*.whl
+              auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/halide_llvm-*.whl
               rm -f dist/*-linux_*.whl
             '
 
+      - name: Verify built wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" -ne 1 ] || [[ "$(basename "${wheels[0]}")" != halide_llvm-*.whl ]]; then
+            echo "Expected exactly one halide_llvm wheel in dist/, found: ${wheels[*]:-<none>}" >&2
+            exit 1
+          fi
+
       - name: Upload wheel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.ref }}-${{ matrix.platform }}
-          path: packages/halide-llvm/dist/*.whl
+          path: packages/halide-llvm/dist/halide_llvm-*.whl
 
   publish:
     name: Publish LLVM release
@@ -166,11 +186,12 @@ jobs:
     # persistent single-platform failure doesn't get masked from retry.
     if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheel-*
           path: dist
@@ -180,6 +201,7 @@ jobs:
           DIST_DIR: dist
           GH_TOKEN: ${{ github.token }}
           EXPECTED_PLATFORM_COUNT: ${{ needs.check.outputs.platform_count }}
+          EXPECTED_PROJECT: halide-llvm
         run: python3 scripts/publish_releases.py
 
   rebuild-index:

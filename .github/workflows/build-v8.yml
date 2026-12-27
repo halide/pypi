@@ -17,13 +17,14 @@ jobs:
   check:
     name: Check for an existing release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       matrix: ${{ steps.check.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build a matrix for a missing package version
         id: check
         env:
@@ -47,7 +48,7 @@ jobs:
       CMAKE_GENERATOR: Ninja
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Keep GCC 12 for manylinux builds: newer libstdc++ symbols are not
       # repaired by auditwheel and break consumers with older toolchains.
@@ -62,7 +63,7 @@ jobs:
         run: command -v ninja >/dev/null || pip install ninja
 
       - name: Build wheel
-        run: pip wheel packages/v8 -w dist/ -v
+        run: pip wheel --no-deps packages/v8 -w dist/ -v
 
       - name: Repair wheel (auditwheel)
         shell: bash
@@ -127,7 +128,7 @@ jobs:
             cmake -S /tmp/v8-cmake-smoke -B /tmp/v8-cmake-smoke/build
 
       - name: Upload wheel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.pkg }}-${{ matrix.platform }}
           path: dist/*.whl
@@ -137,11 +138,12 @@ jobs:
     needs: [check, build]
     if: needs.build.result == 'success' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheel-*
           path: dist
@@ -150,6 +152,7 @@ jobs:
         env:
           DIST_DIR: dist
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_PROJECT: halide-v8
         run: python3 scripts/publish_releases.py
 
   rebuild-index:

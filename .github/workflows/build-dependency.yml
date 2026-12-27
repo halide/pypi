@@ -12,13 +12,14 @@ jobs:
   check:
     name: Check for an existing release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       matrix: ${{ steps.check.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build a matrix for a missing package version
         id: check
         env:
@@ -31,6 +32,7 @@ jobs:
     if: needs.check.outputs.should_build == 'true'
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container || '' }}
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
@@ -40,7 +42,7 @@ jobs:
       CMAKE_GENERATOR: Ninja
       MACOSX_DEPLOYMENT_TARGET: "11"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -53,7 +55,7 @@ jobs:
 
       - name: Set up Python
         if: ${{ !matrix.container && !matrix.docker_image }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -69,7 +71,7 @@ jobs:
 
       - name: Build wheel
         if: ${{ !matrix.docker_image }}
-        run: pip wheel ${{ inputs.package }} -w dist/
+        run: pip wheel --no-deps ${{ inputs.package }} -w dist/
 
       - name: Build wheel (docker)
         if: matrix.docker_image
@@ -84,7 +86,7 @@ jobs:
               fi
               export PATH="/opt/python/cp312-cp312/bin:$PATH"
               pip install cmake ninja
-              pip wheel ${{ inputs.package }} -w dist/
+              pip wheel --no-deps ${{ inputs.package }} -w dist/
             '
 
       - name: Retag wheel
@@ -124,7 +126,7 @@ jobs:
             '
 
       - name: Upload wheel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.pkg }}-${{ matrix.platform }}
           path: dist/*.whl
@@ -134,11 +136,12 @@ jobs:
     needs: [check, build]
     if: needs.build.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheel-*
           path: dist
