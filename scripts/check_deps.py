@@ -36,12 +36,6 @@ PLATFORMS = (
         "container": "quay.io/pypa/manylinux_2_28_aarch64",
         "manylinux_plat": "manylinux_2_28_aarch64",
     },
-    {
-        "platform": "arm-32-linux",
-        "runner": "ubuntu-24.04-arm",
-        "docker_image": "quay.io/pypa/manylinux_2_31_armv7l",
-        "manylinux_plat": "manylinux_2_31_armv7l",
-    },
     {"platform": "x86-64-macos", "runner": "macos-15-intel"},
     {"platform": "arm-64-macos", "runner": "macos-15"},
     {"platform": "x86-64-windows", "runner": "windows-latest", "msvc_arch": "amd64"},
