@@ -128,6 +128,22 @@ class PublishReleasesTest(unittest.TestCase):
             commands,
         )
 
+    def test_write_published_output_records_flag_when_github_output_is_set(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_file = Path(temporary_directory) / "github_output"
+            publish_releases.write_published_output(
+                False, {"GITHUB_OUTPUT": str(output_file)}
+            )
+            publish_releases.write_published_output(
+                True, {"GITHUB_OUTPUT": str(output_file)}
+            )
+            self.assertEqual(
+                output_file.read_text(), "published=false\npublished=true\n"
+            )
+
+        # No-op when GITHUB_OUTPUT is unset.
+        publish_releases.write_published_output(True, {})
+
 
 if __name__ == "__main__":
     unittest.main()

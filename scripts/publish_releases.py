@@ -135,6 +135,14 @@ def publish_releases(
         run(command, check=True)
 
 
+def write_published_output(published: bool, environment: Mapping[str, str]) -> None:
+    """Record whether any releases were published in GITHUB_OUTPUT."""
+    output_path = environment.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a") as output:
+            output.write(f"published={'true' if published else 'false'}\n")
+
+
 def main() -> None:
     dist_dir = distribution_directory(os.environ)
     wheels = list(dist_dir.glob("*.whl"))
@@ -142,17 +150,19 @@ def main() -> None:
         sys.exit(f"No wheels found in {dist_dir}")
     expected_count = os.environ.get("EXPECTED_PLATFORM_COUNT")
     expected_project = os.environ.get("EXPECTED_PROJECT") or None
-    publish_releases(
-        complete_releases(
-            validate_expected_project(
-                wheels_by_release(wheels),
-                expected_project,
-            ),
-            int(expected_count) if expected_count else None,
+    releases = complete_releases(
+        validate_expected_project(
+            wheels_by_release(wheels),
+            expected_project,
         ),
+        int(expected_count) if expected_count else None,
+    )
+    publish_releases(
+        releases,
         os.environ["GITHUB_REPOSITORY"],
         os.environ["GITHUB_WORKFLOW"],
     )
+    write_published_output(bool(releases), os.environ)
 
 
 if __name__ == "__main__":
