@@ -39,9 +39,7 @@ class RepairWheelScriptTest(unittest.TestCase):
             env = dict(os.environ)
             env["PATH"] = f"{bin_dir}:{env['PATH']}"
 
-            resolved_args = [
-                str(dist_dir) if arg == "{DIST}" else arg for arg in args
-            ]
+            resolved_args = [str(dist_dir) if arg == "{DIST}" else arg for arg in args]
             result = subprocess.run(
                 ["bash", str(REPAIR_SCRIPT), *resolved_args],
                 env=env,
