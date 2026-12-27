@@ -17,8 +17,12 @@ them.
 - `generate_index.py` creates the PEP 503 `simple/` index from this
   repository's releases. GitHub's release-asset SHA-256 digest is emitted as
   each link's hash fragment.
-- `scripts/` contains the release checks, metadata validation, and shared
-  publisher logic; `tests/` covers those scripts and index generation.
+- `scripts/` contains the shared platform definitions, release checks,
+  manylinux wheel repair script, metadata validation, and release publisher;
+  `tests/` covers those scripts and index generation.
+- `.github/actions/build-wheel/` provides the shared wheel build, retag,
+  repair, verification, and upload steps used by both `build-dependency.yml`
+  and `build-llvm.yml`.
 - `.github/workflows/build-dependency.yml` is the reusable build/publish
   workflow used by the FlatBuffers, WABT, and zlib trigger workflows.
 

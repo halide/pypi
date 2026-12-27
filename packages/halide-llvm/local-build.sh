@@ -105,24 +105,12 @@ run_local_macos_build() {
 
 run_linux_docker_build() {
   local platform="$1"
-  local image dist_dir
+  local image dist_dir manylinux_plat needs_gcc12
   local toolchain="toolchains/$platform.cmake"
 
-  case "$platform" in
-  x86-64-linux)
-    image="quay.io/pypa/manylinux_2_28_x86_64"
-    ;;
-  x86-32-linux)
-    image="quay.io/pypa/manylinux_2_28_i686"
-    ;;
-  arm-64-linux)
-    image="quay.io/pypa/manylinux_2_28_aarch64"
-    ;;
-  *)
-    echo "error: unsupported Linux Docker platform: $platform" >&2
-    exit 1
-    ;;
-  esac
+  image="$(python3 "$REPO_ROOT/scripts/platforms.py" "$platform" image)"
+  manylinux_plat="$(python3 "$REPO_ROOT/scripts/platforms.py" "$platform" manylinux_plat)"
+  needs_gcc12="$(python3 "$REPO_ROOT/scripts/platforms.py" "$platform" needs_gcc12)"
 
   dist_dir="dist/$platform"
   mkdir -p "$dist_dir"
@@ -134,26 +122,33 @@ run_linux_docker_build() {
   echo "  Output: $dist_dir/"
 
   docker run --rm \
-    -v "$(pwd):/project" \
-    -w /project \
+    -v "$REPO_ROOT:/project" \
+    -w /project/packages/halide-llvm \
     -e "HALIDE_LLVM_REF=$HALIDE_LLVM_REF" \
     -e "PIP_EXTRA_INDEX_URL=https://pypi.halide-lang.org/simple/" \
+    -e "NEEDS_GCC12=$needs_gcc12" \
+    -e "TOOLCHAIN=$toolchain" \
+    -e "DIST_DIR=$dist_dir" \
+    -e "MANYLINUX_PLAT=$manylinux_plat" \
     "$image" \
-    bash -c "
+    bash -c '
       set -euo pipefail
-      export PATH=/opt/python/cp312-cp312/bin:\$PATH
+      if [ "$NEEDS_GCC12" = true ]; then
+        yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
+        export PATH="/opt/rh/gcc-toolset-12/root/usr/bin:$PATH"
+      fi
+      export PATH="/opt/python/cp312-cp312/bin:$PATH"
 
-      pip wheel --no-deps . -w $dist_dir/ -v \
-        --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=$toolchain
+      pip wheel --no-deps . -w "$DIST_DIR/" -v \
+        --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE="$TOOLCHAIN"
 
       pip install auditwheel
-      auditwheel repair -w $dist_dir/ $dist_dir/halide_llvm-*.whl
-      rm -f $dist_dir/*-linux_*.whl
+      bash /project/scripts/repair-wheel.sh "$MANYLINUX_PLAT" "$DIST_DIR" halide_llvm
 
       echo
-      echo 'Built wheels:'
-      ls -lh $dist_dir/*.whl
-    "
+      echo "Built wheels:"
+      ls -lh "$DIST_DIR"/*.whl
+    '
 }
 
 REF="${1:-}"
@@ -165,6 +160,7 @@ if [[ -z "$REF" || "$#" -gt 2 ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$SCRIPT_DIR"
 
 export HALIDE_LLVM_REF="$REF"
