@@ -54,128 +54,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
-    defaults:
-      run:
-        working-directory: packages/halide-llvm
     env:
-      HALIDE_LLVM_REF: ${{ matrix.ref }}
-      GITHUB_TOKEN: ${{ github.token }}
-      PIP_EXTRA_INDEX_URL: https://pypi.halide-lang.org/simple/
       CMAKE_GENERATOR: Ninja
       MACOSX_DEPLOYMENT_TARGET: "11"
     steps:
       - uses: actions/checkout@v7
 
-      # Keep GCC 12 for manylinux builds: newer libstdc++ symbols are not
-      # repaired by auditwheel and break consumers with older toolchains.
-      - name: Set up GCC 12 and Python (manylinux)
-        if: matrix.container
-        run: |
-          yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
-          echo "/opt/rh/gcc-toolset-12/root/usr/bin" >> "$GITHUB_PATH"
-          echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
-
-      - name: Set up Python
-        if: ${{ !matrix.container && !matrix.docker_image }}
-        uses: actions/setup-python@v7
+      - uses: ./.github/actions/build-wheel
         with:
-          python-version: "3.12"
-
-      # VS 2022 is intentionally pinned to match the toolset used by Halide.
-      - name: Set up MSVC
-        if: matrix.msvc_arch
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
-
-      # Cross-compiling x86-32-windows uses 64-bit host Python, so pip's
-      # isolated build env installs win_amd64 halide-zlib. Fetch the target
-      # platform's wheel explicitly and point CMake at it via ZLIB_ROOT.
-      - name: Stage target halide-zlib (cross-compile)
-        if: matrix.wheel_plat
-        shell: bash
-        run: |
-          ZLIB_REQ=$(python -c 'import tomllib; deps = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; print(next(d for d in deps if d.startswith("halide-zlib")))')
-          pip download --only-binary :all: --no-deps \
-            --platform "${{ matrix.wheel_plat }}" \
-            --python-version 3.12 \
-            --implementation py --abi none \
-            -d zlib-wheel "$ZLIB_REQ"
-          python -m zipfile -e zlib-wheel/halide_zlib-*.whl zlib-stage
-          python -c 'import pathlib; print("ZLIB_ROOT=" + str(pathlib.Path("zlib-stage/halide-zlib").resolve()))' >> "$GITHUB_ENV"
-
-      # Pass --no-deps so pip wheel builds only halide-llvm into dist/ rather
-      # than also downloading runtime dependency wheels (halide-zlib) there,
-      # which breaks auditwheel repair and pollutes retagging/publishing.
-      # Build isolation still installs build-system.requires (including halide-zlib).
-      - name: Build wheel
-        if: ${{ !matrix.docker_image }}
-        run: >
-          pip wheel --no-deps . -w dist/ -v
-          --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/${{ matrix.toolchain }}
-
-      - name: Retag wheel
-        if: matrix.wheel_plat
-        shell: bash
-        run: |
-          pip install wheel
-          wheel tags --platform-tag ${{ matrix.wheel_plat }} --remove dist/halide_llvm-*.whl
-
-      # i686 uses Docker because the manylinux image cannot run
-      # actions/checkout's Node runtime on that architecture.
-      - name: Build wheel (docker)
-        if: matrix.docker_image
-        run: |
-          docker run --rm \
-            -v "${{ github.workspace }}:/project" \
-            -w /project/packages/halide-llvm \
-            -e HALIDE_LLVM_REF -e GITHUB_TOKEN -e PIP_EXTRA_INDEX_URL \
-            -e PIN_GCC12=${{ matrix.pin_gcc12 && 'true' || 'false' }} \
-            ${{ matrix.docker_image }} bash -c '
-              set -euo pipefail
-              if [ "$PIN_GCC12" = true ]; then
-                yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
-                export PATH="/opt/rh/gcc-toolset-12/root/usr/bin:$PATH"
-              fi
-              export PATH="/opt/python/cp312-cp312/bin:$PATH"
-              pip wheel --no-deps . -w dist/ -v --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/${{ matrix.toolchain }}
-            '
-
-      - name: Repair wheel (auditwheel)
-        if: ${{ matrix.manylinux_plat && !matrix.docker_image }}
-        run: |
-          pip install auditwheel
-          auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/halide_llvm-*.whl
-          rm -f dist/*-linux_*.whl
-
-      - name: Repair wheel (auditwheel/docker)
-        if: ${{ matrix.manylinux_plat && matrix.docker_image }}
-        run: |
-          docker run --rm -v "${{ github.workspace }}:/project" \
-            -w /project/packages/halide-llvm ${{ matrix.docker_image }} bash -c '
-              set -euo pipefail
-              export PATH="/opt/python/cp312-cp312/bin:$PATH"
-              pip install auditwheel
-              auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/halide_llvm-*.whl
-              rm -f dist/*-linux_*.whl
-            '
-
-      - name: Verify built wheel
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          wheels=(dist/*.whl)
-          if [ "${#wheels[@]}" -ne 1 ] || [[ "$(basename "${wheels[0]}")" != halide_llvm-*.whl ]]; then
-            echo "Expected exactly one halide_llvm wheel in dist/, found: ${wheels[*]:-<none>}" >&2
-            exit 1
-          fi
-
-      - name: Upload wheel
-        uses: actions/upload-artifact@v7
-        with:
-          name: wheel-${{ matrix.ref }}-${{ matrix.platform }}
-          path: packages/halide-llvm/dist/halide_llvm-*.whl
+          package: packages/halide-llvm
+          wheel-prefix: halide_llvm
+          artifact-name: wheel-${{ matrix.ref }}-${{ matrix.platform }}
+          container: ${{ matrix.container }}
+          docker-image: ${{ matrix.docker_image }}
+          manylinux-plat: ${{ matrix.manylinux_plat }}
+          msvc-arch: ${{ matrix.msvc_arch }}
+          wheel-plat: ${{ matrix.wheel_plat }}
+          pin-gcc12: ${{ matrix.pin_gcc12 && 'true' || 'false' }}
+          toolchain: ${{ matrix.toolchain }}
+          llvm-ref: ${{ matrix.ref }}
+          pip-extra-index-url: https://pypi.halide-lang.org/simple/
+          stage-zlib: "true"
 
   publish:
     name: Publish LLVM release

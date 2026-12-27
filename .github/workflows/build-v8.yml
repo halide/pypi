@@ -69,13 +69,7 @@ jobs:
         shell: bash
         run: |
           pip install auditwheel
-          OUTPUT=$(auditwheel repair --plat "${{ matrix.manylinux_plat }}" -w dist/ dist/*.whl 2>&1) || {
-            echo "$OUTPUT"
-            echo "$OUTPUT" | grep -q "does not look like a platform wheel" \
-              && pip install wheel && wheel tags --platform-tag "${{ matrix.manylinux_plat }}" --remove dist/*.whl \
-              || exit 1
-          }
-          rm -f dist/*-linux_*.whl
+          bash scripts/repair-wheel.sh --allow-pure-retag "${{ matrix.manylinux_plat }}" dist halide_v8
 
       - name: Verify wheel contents and installed smoke test
         shell: bash

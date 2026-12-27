@@ -4,7 +4,7 @@ on:
   workflow_call: {}
   push:
     paths:
-      - .github/actions/publish-releases/**
+      - .github/actions/**
       - .github/workflows/**
       - .gitmodules
       - generate_index.py
@@ -15,9 +15,10 @@ on:
       - packages/**/cmake/**
       - packages/**/toolchains/**
       - packages/**/*.py
+      - packages/**/*.sh
   pull_request:
     paths:
-      - .github/actions/publish-releases/**
+      - .github/actions/**
       - .github/workflows/**
       - .gitmodules
       - generate_index.py
@@ -28,6 +29,7 @@ on:
       - packages/**/cmake/**
       - packages/**/toolchains/**
       - packages/**/*.py
+      - packages/**/*.sh
 
 jobs:
   validate:
@@ -67,3 +69,9 @@ jobs:
           packages/zlib/pyproject.toml
       - name: Validate Python sources
         run: python3 -m compileall -q generate_index.py scripts packages/halide-llvm packages/v8
+      - name: Validate shell scripts
+        run: >
+          bash -n
+          scripts/repair-wheel.sh
+          packages/halide-llvm/convert-symlink.sh
+          packages/halide-llvm/local-build.sh

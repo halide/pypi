@@ -18,6 +18,8 @@ jobs:
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       matrix: ${{ steps.check.outputs.matrix }}
+      project_name: ${{ steps.check.outputs.project_name }}
+      platform_count: ${{ steps.check.outputs.platform_count }}
     steps:
       - uses: actions/checkout@v7
       - name: Build a matrix for a missing package version
@@ -46,90 +48,18 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up GCC 12 and Python (manylinux)
-        if: matrix.container
-        run: |
-          yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
-          echo "/opt/rh/gcc-toolset-12/root/usr/bin" >> "$GITHUB_PATH"
-          echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
-
-      - name: Set up Python
-        if: ${{ !matrix.container && !matrix.docker_image }}
-        uses: actions/setup-python@v7
+      - uses: ./.github/actions/build-wheel
         with:
-          python-version: "3.12"
-
-      - name: Set up MSVC
-        if: matrix.msvc_arch
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
-
-      - name: Install CMake and Ninja
-        if: ${{ !matrix.container && !matrix.docker_image }}
-        run: pip install cmake ninja
-
-      - name: Build wheel
-        if: ${{ !matrix.docker_image }}
-        run: pip wheel --no-deps ${{ inputs.package }} -w dist/
-
-      - name: Build wheel (docker)
-        if: matrix.docker_image
-        run: |
-          docker run --rm -v "${{ github.workspace }}:/project" -w /project \
-            -e PIN_GCC12=${{ matrix.pin_gcc12 && 'true' || 'false' }} \
-            ${{ matrix.docker_image }} bash -c '
-              set -euo pipefail
-              if [ "$PIN_GCC12" = true ]; then
-                yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
-                export PATH="/opt/rh/gcc-toolset-12/root/usr/bin:$PATH"
-              fi
-              export PATH="/opt/python/cp312-cp312/bin:$PATH"
-              pip install cmake ninja
-              pip wheel --no-deps ${{ inputs.package }} -w dist/
-            '
-
-      - name: Retag wheel
-        if: matrix.wheel_plat
-        shell: bash
-        run: |
-          pip install wheel
-          wheel tags --platform-tag ${{ matrix.wheel_plat }} --remove dist/*.whl
-
-      - name: Repair wheel (auditwheel)
-        if: ${{ matrix.manylinux_plat && !matrix.docker_image }}
-        run: |
-          pip install auditwheel
-          OUTPUT=$(auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/*.whl 2>&1) || {
-            echo "$OUTPUT"
-            echo "$OUTPUT" | grep -q "does not look like a platform wheel" \
-              && pip install wheel && wheel tags --platform-tag ${{ matrix.manylinux_plat }} --remove dist/*.whl \
-              || exit 1
-          }
-          rm -f dist/*-linux_*.whl
-
-      - name: Repair wheel (auditwheel/docker)
-        if: ${{ matrix.manylinux_plat && matrix.docker_image }}
-        run: |
-          docker run --rm -v "${{ github.workspace }}:/project" -w /project \
-            ${{ matrix.docker_image }} bash -c '
-              set -euo pipefail
-              export PATH="/opt/python/cp312-cp312/bin:$PATH"
-              pip install auditwheel
-              OUTPUT=$(auditwheel repair --plat ${{ matrix.manylinux_plat }} -w dist/ dist/*.whl 2>&1) || {
-                echo "$OUTPUT"
-                echo "$OUTPUT" | grep -q "does not look like a platform wheel" \
-                  && pip install wheel && wheel tags --platform-tag ${{ matrix.manylinux_plat }} --remove dist/*.whl \
-                  || exit 1
-              }
-              rm -f dist/*-linux_*.whl
-            '
-
-      - name: Upload wheel
-        uses: actions/upload-artifact@v7
-        with:
-          name: wheel-${{ matrix.pkg }}-${{ matrix.platform }}
-          path: dist/*.whl
+          package: ${{ inputs.package }}
+          wheel-prefix: ${{ matrix.wheel_prefix }}
+          artifact-name: wheel-${{ matrix.pkg }}-${{ matrix.platform }}
+          container: ${{ matrix.container }}
+          docker-image: ${{ matrix.docker_image }}
+          manylinux-plat: ${{ matrix.manylinux_plat }}
+          msvc-arch: ${{ matrix.msvc_arch }}
+          wheel-plat: ${{ matrix.wheel_plat }}
+          pin-gcc12: ${{ matrix.pin_gcc12 && 'true' || 'false' }}
+          allow-pure-retag: "true"
 
   publish:
     name: Publish dependency release
@@ -150,6 +80,8 @@ jobs:
         env:
           DIST_DIR: dist
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_PLATFORM_COUNT: ${{ needs.check.outputs.platform_count }}
+          EXPECTED_PROJECT: ${{ needs.check.outputs.project_name }}
         run: python3 scripts/publish_releases.py
 
   rebuild-index:

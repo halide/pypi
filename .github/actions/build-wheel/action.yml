@@ -1,0 +1,255 @@
+name: Build wheel
+description: Build, retag, repair, verify, and upload a wheel for one platform.
+
+inputs:
+  package:
+    description: Package directory to build (relative to the repository root).
+    required: true
+  wheel-prefix:
+    description: Normalized distribution filename prefix (e.g. halide_llvm).
+    required: true
+  artifact-name:
+    description: GitHub Actions artifact name for the uploaded wheel.
+    required: true
+  container:
+    description: Manylinux container image running the job natively, if any.
+    required: false
+    default: ""
+  docker-image:
+    description: Docker image to invoke for builds that cannot run as job containers.
+    required: false
+    default: ""
+  manylinux-plat:
+    description: Target manylinux platform tag for auditwheel repair.
+    required: false
+    default: ""
+  msvc-arch:
+    description: Architecture argument for ilammy/msvc-dev-cmd on Windows.
+    required: false
+    default: ""
+  wheel-plat:
+    description: Cross-compiled target wheel platform tag (e.g. win32).
+    required: false
+    default: ""
+  pin-gcc12:
+    description: Install gcc-toolset-12 inside a Docker build container.
+    required: false
+    default: "false"
+  toolchain:
+    description: Toolchain filename under <package>/toolchains/ to pass to CMake.
+    required: false
+    default: ""
+  llvm-ref:
+    description: LLVM git ref to export as HALIDE_LLVM_REF.
+    required: false
+    default: ""
+  pip-extra-index-url:
+    description: Extra package index URL to export as PIP_EXTRA_INDEX_URL.
+    required: false
+    default: ""
+  stage-zlib:
+    description: Stage the target halide-zlib wheel and set ZLIB_ROOT when cross-compiling.
+    required: false
+    default: "false"
+  allow-pure-retag:
+    description: Allow wheel-tags fallback when auditwheel declines a static-only wheel.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # Keep GCC 12 for manylinux builds: newer libstdc++ symbols are not
+    # repaired by auditwheel and break consumers with older toolchains.
+    - name: Set up GCC 12 and Python (manylinux)
+      if: inputs.container != ''
+      shell: bash
+      run: |
+        yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
+        echo "/opt/rh/gcc-toolset-12/root/usr/bin" >> "$GITHUB_PATH"
+        echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
+
+    - name: Set up Python
+      if: inputs.container == '' && inputs.docker-image == ''
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - name: Set up MSVC
+      if: inputs.msvc-arch != ''
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ inputs.msvc-arch }}
+
+    - name: Install CMake and Ninja
+      if: inputs.container == '' && inputs.docker-image == ''
+      shell: bash
+      run: pip install cmake ninja
+
+    # Cross-compiling x86-32-windows uses 64-bit host Python, so pip's
+    # isolated build env installs win_amd64 halide-zlib. Fetch the target
+    # platform's wheel explicitly and point CMake at it via ZLIB_ROOT.
+    - name: Stage target halide-zlib (cross-compile)
+      if: inputs.stage-zlib == 'true' && inputs.wheel-plat != ''
+      shell: bash
+      working-directory: ${{ inputs.package }}
+      env:
+        EXTRA_INDEX_URL: ${{ inputs.pip-extra-index-url }}
+        WHEEL_PLAT: ${{ inputs.wheel-plat }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$EXTRA_INDEX_URL" ]]; then
+          export PIP_EXTRA_INDEX_URL="$EXTRA_INDEX_URL"
+        fi
+        ZLIB_REQ=$(python -c 'import tomllib; deps = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; print(next(d for d in deps if d.startswith("halide-zlib")))')
+        pip download --only-binary :all: --no-deps \
+          --platform "$WHEEL_PLAT" \
+          --python-version 3.12 \
+          --implementation py --abi none \
+          -d zlib-wheel "$ZLIB_REQ"
+        python -m zipfile -e zlib-wheel/halide_zlib-*.whl zlib-stage
+        python -c 'import pathlib; print("ZLIB_ROOT=" + str(pathlib.Path("zlib-stage/halide-zlib").resolve()))' >> "$GITHUB_ENV"
+
+    # Pass --no-deps so pip wheel builds only the target package into dist/
+    # rather than also downloading runtime dependency wheels there.
+    - name: Build wheel
+      if: inputs.docker-image == ''
+      shell: bash
+      working-directory: ${{ inputs.package }}
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        LLVM_REF: ${{ inputs.llvm-ref }}
+        EXTRA_INDEX_URL: ${{ inputs.pip-extra-index-url }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$LLVM_REF" ]]; then
+          export HALIDE_LLVM_REF="$LLVM_REF"
+        fi
+        if [[ -n "$EXTRA_INDEX_URL" ]]; then
+          export PIP_EXTRA_INDEX_URL="$EXTRA_INDEX_URL"
+        fi
+        arguments=(--no-deps . -w dist/ -v)
+        if [[ -n "$TOOLCHAIN" ]]; then
+          arguments+=("--config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/$TOOLCHAIN")
+        fi
+        pip wheel "${arguments[@]}"
+
+    # i686 uses Docker because the manylinux image cannot run
+    # actions/checkout's Node runtime on that architecture.
+    - name: Build wheel (docker)
+      if: inputs.docker-image != ''
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        DOCKER_IMAGE: ${{ inputs.docker-image }}
+        PIN_GCC12: ${{ inputs.pin-gcc12 }}
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        LLVM_REF: ${{ inputs.llvm-ref }}
+        EXTRA_INDEX_URL: ${{ inputs.pip-extra-index-url }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        docker_args=(
+          --rm
+          -v "${GITHUB_WORKSPACE}:/project"
+          -w "/project/${PACKAGE}"
+          -e GITHUB_TOKEN
+          -e PIN_GCC12
+          -e TOOLCHAIN
+        )
+        if [[ -n "$LLVM_REF" ]]; then
+          docker_args+=(-e "HALIDE_LLVM_REF=$LLVM_REF")
+        fi
+        if [[ -n "$EXTRA_INDEX_URL" ]]; then
+          docker_args+=(-e "PIP_EXTRA_INDEX_URL=$EXTRA_INDEX_URL")
+        fi
+        docker run "${docker_args[@]}" "$DOCKER_IMAGE" bash -c '
+          set -euo pipefail
+          if [ "$PIN_GCC12" = true ]; then
+            yum install -y --setopt=retries=5 gcc-toolset-12-gcc-c++
+            export PATH="/opt/rh/gcc-toolset-12/root/usr/bin:$PATH"
+          fi
+          export PATH="/opt/python/cp312-cp312/bin:$PATH"
+          pip install cmake ninja
+          arguments=(--no-deps . -w dist/ -v)
+          if [ -n "$TOOLCHAIN" ]; then
+            arguments+=("--config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=toolchains/$TOOLCHAIN")
+          fi
+          pip wheel "${arguments[@]}"
+        '
+
+    - name: Retag wheel
+      if: inputs.wheel-plat != ''
+      shell: bash
+      working-directory: ${{ inputs.package }}
+      env:
+        WHEEL_PLAT: ${{ inputs.wheel-plat }}
+        WHEEL_PREFIX: ${{ inputs.wheel-prefix }}
+      run: |
+        set -euo pipefail
+        pip install wheel
+        wheel tags --platform-tag "$WHEEL_PLAT" --remove dist/"${WHEEL_PREFIX}"-*.whl
+
+    - name: Repair wheel (auditwheel)
+      if: inputs.manylinux-plat != '' && inputs.docker-image == ''
+      shell: bash
+      working-directory: ${{ inputs.package }}
+      env:
+        MANYLINUX_PLAT: ${{ inputs.manylinux-plat }}
+        WHEEL_PREFIX: ${{ inputs.wheel-prefix }}
+        ALLOW_PURE_RETAG: ${{ inputs.allow-pure-retag }}
+      run: |
+        set -euo pipefail
+        pip install auditwheel
+        repair_args=()
+        if [[ "$ALLOW_PURE_RETAG" == "true" ]]; then
+          repair_args+=(--allow-pure-retag)
+        fi
+        bash "${GITHUB_WORKSPACE}/scripts/repair-wheel.sh" "${repair_args[@]}" "$MANYLINUX_PLAT" dist "$WHEEL_PREFIX"
+
+    - name: Repair wheel (auditwheel/docker)
+      if: inputs.manylinux-plat != '' && inputs.docker-image != ''
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        DOCKER_IMAGE: ${{ inputs.docker-image }}
+        MANYLINUX_PLAT: ${{ inputs.manylinux-plat }}
+        WHEEL_PREFIX: ${{ inputs.wheel-prefix }}
+        ALLOW_PURE_RETAG: ${{ inputs.allow-pure-retag }}
+      run: |
+        set -euo pipefail
+        docker run --rm \
+          -v "${GITHUB_WORKSPACE}:/project" \
+          -w "/project/${PACKAGE}" \
+          -e MANYLINUX_PLAT -e WHEEL_PREFIX -e ALLOW_PURE_RETAG \
+          "$DOCKER_IMAGE" bash -c '
+            set -euo pipefail
+            export PATH="/opt/python/cp312-cp312/bin:$PATH"
+            pip install auditwheel
+            repair_args=()
+            if [ "$ALLOW_PURE_RETAG" = "true" ]; then
+              repair_args+=(--allow-pure-retag)
+            fi
+            bash /project/scripts/repair-wheel.sh "${repair_args[@]}" "$MANYLINUX_PLAT" dist "$WHEEL_PREFIX"
+          '
+
+    - name: Verify built wheel
+      shell: bash
+      working-directory: ${{ inputs.package }}
+      env:
+        WHEEL_PREFIX: ${{ inputs.wheel-prefix }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        wheels=(dist/*.whl)
+        if [ "${#wheels[@]}" -ne 1 ] || [[ "$(basename "${wheels[0]}")" != "${WHEEL_PREFIX}-"*.whl ]]; then
+          echo "Expected exactly one ${WHEEL_PREFIX} wheel in dist/, found: ${wheels[*]:-<none>}" >&2
+          exit 1
+        fi
+
+    - name: Upload wheel
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.package }}/dist/${{ inputs.wheel-prefix }}-*.whl
