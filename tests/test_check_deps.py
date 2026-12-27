@@ -58,6 +58,7 @@ class CheckDependenciesTest(unittest.TestCase):
 
         self.assertEqual(len(matrix), 1)
         self.assertEqual(matrix[0]["pkg"], "v8")
+        self.assertEqual(matrix[0]["wheel_prefix"], "halide_v8")
         self.assertEqual(matrix[0]["platform"], "x86-64-linux")
         self.assertEqual(matrix[0]["manylinux_plat"], "manylinux_2_28_x86_64")
 

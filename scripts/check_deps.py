@@ -6,65 +6,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-import tomllib
-
-PLATFORMS = (
-    {
-        "platform": "x86-64-linux",
-        "runner": "ubuntu-latest",
-        "container": "quay.io/pypa/manylinux_2_28_x86_64",
-        "manylinux_plat": "manylinux_2_28_x86_64",
-    },
-    {
-        "platform": "x86-32-linux",
-        # Pin to ubuntu-24.04: ubuntu-26.04 ships Docker 29.4.2, whose seccomp
-        # profile blocks socketcall(2) and breaks networking in i686 glibc
-        # containers (actions/runner-images#14790).
-        "runner": "ubuntu-24.04",
-        "docker_image": "quay.io/pypa/manylinux_2_28_i686",
-        "manylinux_plat": "manylinux_2_28_i686",
-        "pin_gcc12": True,
-    },
-    {
-        "platform": "arm-64-linux",
-        "runner": "ubuntu-24.04-arm",
-        "container": "quay.io/pypa/manylinux_2_28_aarch64",
-        "manylinux_plat": "manylinux_2_28_aarch64",
-    },
-    {"platform": "x86-64-macos", "runner": "macos-15-intel"},
-    {"platform": "arm-64-macos", "runner": "macos-15"},
-    {"platform": "x86-64-windows", "runner": "windows-latest", "msvc_arch": "amd64"},
-    {
-        "platform": "x86-32-windows",
-        "runner": "windows-latest",
-        "msvc_arch": "amd64_x86",
-        "wheel_plat": "win32",
-    },
-)
+from github_releases import GitHubReleases
+from package_metadata import project_identity as read_project_identity
+from package_metadata import wheel_prefix
+from platforms import PLATFORMS, select_platforms
 
 
 def project_identity(package_dir: Path) -> tuple[str, str]:
-    with (package_dir / "pyproject.toml").open("rb") as file:
-        project = tomllib.load(file)["project"]
-    return project["name"], project["version"]
-
-
-def select_platforms(
-    platform_names: Iterable[str] | None = None,
-) -> tuple[dict[str, object], ...]:
-    if not platform_names:
-        return PLATFORMS
-    requested = list(platform_names)
-    by_name = {str(platform["platform"]): platform for platform in PLATFORMS}
-    unknown = [name for name in requested if name not in by_name]
-    if unknown:
-        raise ValueError(f"Unknown platform(s): {', '.join(unknown)}")
-    return tuple(by_name[name] for name in requested)
+    return read_project_identity(package_dir / "pyproject.toml")
 
 
 def missing_package_matrix(
@@ -80,27 +32,16 @@ def missing_package_matrix(
         needed = not release_exists(tag)
         print(f"{tag}: {'needed' if needed else 'already released'}")
         if needed:
+            prefix = wheel_prefix(name)
             matrix.extend(
-                {"pkg": package.name, **platform} for platform in selected_platforms
+                {"pkg": package.name, "wheel_prefix": prefix, **platform}
+                for platform in selected_platforms
             )
     return matrix
 
 
 def github_release_exists(tag: str) -> bool:
-    request = urllib.request.Request(
-        f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/{tag}",
-        headers={
-            "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    try:
-        urllib.request.urlopen(request, timeout=30)
-        return True
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return False
-        raise
+    return GitHubReleases.from_env().release_exists(tag)
 
 
 def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
@@ -130,6 +71,10 @@ def main(arguments: list[str] | None = None) -> None:
     )
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"should_build={'true' if matrix else 'false'}\n")
+        output.write(f"platform_count={len(platforms)}\n")
+        if len(parsed.packages) == 1:
+            name, _ = project_identity(parsed.packages[0])
+            output.write(f"project_name={name}\n")
         output.write(
             f"matrix={json.dumps({'include': matrix}, separators=(',', ':'))}\n"
         )
