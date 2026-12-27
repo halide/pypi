@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 import zipfile
@@ -13,6 +12,8 @@ from collections.abc import Callable, Iterable, Mapping
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
+
+from package_metadata import normalize_project_name
 
 DEFAULT_DIST_DIR = Path("dist")
 
@@ -50,11 +51,6 @@ def wheels_by_release(wheels: Iterable[Path]) -> dict[str, list[Path]]:
         name, version = distribution_identity(wheel)
         grouped[f"{name}@{version}"].append(wheel)
     return dict(grouped)
-
-
-def normalize_project_name(name: str) -> str:
-    """Normalize a Python distribution name per PEP 503."""
-    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def validate_expected_project(

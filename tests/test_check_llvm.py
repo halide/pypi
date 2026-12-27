@@ -111,6 +111,9 @@ class CheckLlvmTest(unittest.TestCase):
             {entry["platform"] for entry in matrix},
             {platform["platform"] for platform in check_llvm.PLATFORMS},
         )
+        self.assertTrue(
+            all(entry["toolchain"] == f"{entry['platform']}.cmake" for entry in matrix)
+        )
 
 
 if __name__ == "__main__":
