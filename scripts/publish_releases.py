@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -49,6 +50,31 @@ def wheels_by_release(wheels: Iterable[Path]) -> dict[str, list[Path]]:
         name, version = distribution_identity(wheel)
         grouped[f"{name}@{version}"].append(wheel)
     return dict(grouped)
+
+
+def normalize_project_name(name: str) -> str:
+    """Normalize a Python distribution name per PEP 503."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def validate_expected_project(
+    releases: dict[str, list[Path]], expected_project: str | None
+) -> dict[str, list[Path]]:
+    """Reject wheels belonging to any project other than `expected_project`."""
+    if not expected_project:
+        return releases
+    expected = normalize_project_name(expected_project)
+    unexpected = [
+        tag
+        for tag in releases
+        if normalize_project_name(tag.split("@", 1)[0]) != expected
+    ]
+    if unexpected:
+        raise RuntimeError(
+            f"Unexpected project release(s) for EXPECTED_PROJECT={expected_project!r}: "
+            + ", ".join(unexpected)
+        )
+    return releases
 
 
 def complete_releases(
@@ -119,9 +145,13 @@ def main() -> None:
     if not wheels:
         sys.exit(f"No wheels found in {dist_dir}")
     expected_count = os.environ.get("EXPECTED_PLATFORM_COUNT")
+    expected_project = os.environ.get("EXPECTED_PROJECT") or None
     publish_releases(
         complete_releases(
-            wheels_by_release(wheels),
+            validate_expected_project(
+                wheels_by_release(wheels),
+                expected_project,
+            ),
             int(expected_count) if expected_count else None,
         ),
         os.environ["GITHUB_REPOSITORY"],

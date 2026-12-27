@@ -55,6 +55,28 @@ class PublishReleasesTest(unittest.TestCase):
             {"full@1": releases["full@1"]},
         )
 
+    def test_validate_expected_project_accepts_matching_normalized_names(self):
+        releases = {
+            "halide-llvm@22.1.8.post1": [Path("a.whl")],
+            "Halide_LLVM@23.1.8": [Path("b.whl")],
+        }
+        self.assertEqual(
+            publish_releases.validate_expected_project(releases, "halide-llvm"),
+            releases,
+        )
+        self.assertEqual(
+            publish_releases.validate_expected_project(releases, None),
+            releases,
+        )
+
+    def test_validate_expected_project_rejects_unexpected_packages(self):
+        releases = {
+            "halide-llvm@23.1.8": [Path("a.whl")],
+            "halide-zlib@1.3.2": [Path("b.whl")],
+        }
+        with self.assertRaisesRegex(RuntimeError, "halide-zlib@1.3.2"):
+            publish_releases.validate_expected_project(releases, "halide-llvm")
+
     def test_existing_release_uploads_and_missing_release_creates(self):
         calls = []
 

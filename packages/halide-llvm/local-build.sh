@@ -143,11 +143,11 @@ run_linux_docker_build() {
       set -euo pipefail
       export PATH=/opt/python/cp312-cp312/bin:\$PATH
 
-      pip wheel . -w $dist_dir/ -v \
+      pip wheel --no-deps . -w $dist_dir/ -v \
         --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE=$toolchain
 
       pip install auditwheel
-      auditwheel repair -w $dist_dir/ $dist_dir/*.whl
+      auditwheel repair -w $dist_dir/ $dist_dir/halide_llvm-*.whl
       rm -f $dist_dir/*-linux_*.whl
 
       echo
