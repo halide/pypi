@@ -175,14 +175,16 @@ jobs:
 
   trigger-halide-upgrade:
     name: Trigger halide-llvm upgrade in Halide
-    needs: publish
-    if: needs.publish.result == 'success'
+    needs: rebuild-index
+    if: needs.rebuild-index.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: {}
     steps:
       # Reuses the App that halide/Halide's own upgrade-llvm.yml runs as, so
       # that repo doesn't have to wait for its daily poll to notice a new
-      # halide-llvm release.
+      # halide-llvm release. Runs after rebuild-index so the updated PEP 503
+      # index is live before uv lock queries it.
       - uses: actions/create-github-app-token@v3
         id: app-token
         with:
