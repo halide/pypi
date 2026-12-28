@@ -259,7 +259,7 @@ class HalideV8PackageTest(unittest.TestCase):
     def test_check_deps_with_real_v8_package_and_cmake_version_parse(self):
         matrix = check_deps.missing_package_matrix(
             [V8_PACKAGE_DIR],
-            lambda _: False,
+            lambda _: [],
             platforms=check_deps.select_platforms(["x86-64-linux"]),
         )
         self.assertEqual(len(matrix), 1)
