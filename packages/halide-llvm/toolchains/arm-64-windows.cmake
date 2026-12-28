@@ -1,15 +1,19 @@
 # LLVM toolchain for Windows ARM64 (native on a Windows-on-Arm runner).
 #
-# MSVC must be set up in the environment before invoking CMake, for example
-# with vcvarsall.bat arm64 or ilammy/msvc-dev-cmd with arch: arm64.
+# This toolchain file does not configure the compiler. MSVC must be set up
+# in the environment before invoking CMake (e.g., by running vcvarsall.bat,
+# using a VS Developer Command Prompt, or via ilammy/msvc-dev-cmd in GitHub
+# Actions). Use arch: arm64 to configure the ARM64 native environment.
+#
+# Usage:
+#   vcvarsall.bat arm64
+#   cmake -G Ninja \
+#     -DCMAKE_TOOLCHAIN_FILE=halide-llvm/toolchains/arm-64-windows.cmake \
+#     -S llvm-project/llvm -B build
 
-# ARM64 has the MSVC ABI; only compiler-rt is applicable on Windows.
+# Only compiler-rt is relevant on Windows. libc++, libc++abi, and libunwind
+# are tied to the Itanium C++ ABI and do not build with MSVC.
 set(LLVM_ENABLE_RUNTIMES "compiler-rt" CACHE STRING "")
 set(LLVM_DEFAULT_TARGET_TRIPLE "aarch64-pc-windows-msvc" CACHE STRING "")
-
-# ARM64 support
-set(CMAKE_SYSTEM_NAME Windows)
-set(CMAKE_SYSTEM_PROCESSOR ARM64)
-set(CMAKE_GENERATOR_PLATFORM ARM64 CACHE STRING "")
 
 include("${CMAKE_CURRENT_LIST_DIR}/initial-cache.cmake")

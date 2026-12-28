@@ -27,7 +27,11 @@ LLVM_REPO = "llvm/llvm-project"
 # next one (still in RC). Anything older than that is no longer refreshed.
 TRACKED_PRIOR_MAJORS = (1, 2)
 
-PLATFORMS = select_platforms(llvm=True)
+# arm-64-windows is excluded until halide-zlib publishes a win_arm64 wheel to
+# the index; enabling it before then would block all LLVM wheel publishing.
+PLATFORMS = tuple(
+    p for p in select_platforms(llvm=True) if p["platform"] != "arm-64-windows"
+)
 
 
 def resolved_ref_and_pattern(

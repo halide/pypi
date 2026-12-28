@@ -36,7 +36,6 @@ PLATFORMS: tuple[dict[str, object], ...] = (
         "platform": "arm-64-windows",
         "runner": "windows-11-arm",
         "msvc_arch": "arm64",
-        "wheel_plat": "win_arm64",
     },
     {
         "platform": "x86-32-windows",
