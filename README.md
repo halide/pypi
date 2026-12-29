@@ -79,7 +79,10 @@ and only publishes after every platform build passes.
 
 Both workflows publish assets to releases in **this** repository using the
 workflow `GITHUB_TOKEN` with `contents: write`. They then call the reusable
-`Rebuild index` workflow, which has `pages: write` and `id-token: write`.
+`Rebuild index` workflow, which has `pages: write` and `id-token: write`,
+followed by `Trigger Halide dependency upgrade` (`trigger-halide-upgrade.yml`),
+which dispatches `upgrade-llvm.yml` on `halide/Halide` so new dependency
+releases are picked up immediately without waiting for Halide's daily poll.
 There is no `release: published` trigger because one build can update several
 releases and competing Pages deployments would race.
 

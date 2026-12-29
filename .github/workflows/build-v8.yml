@@ -160,3 +160,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
+
+  trigger-halide-upgrade:
+    needs: rebuild-index
+    if: needs.rebuild-index.result == 'success'
+    uses: ./.github/workflows/trigger-halide-upgrade.yml
+    secrets: inherit
