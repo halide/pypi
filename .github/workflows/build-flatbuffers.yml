@@ -18,6 +18,7 @@ jobs:
     uses: ./.github/workflows/build-dependency.yml
     with:
       package: packages/flatbuffers
+    secrets: inherit
     permissions:
       contents: write
       pages: write
