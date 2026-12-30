@@ -16,8 +16,13 @@ class CheckLlvmTest(unittest.TestCase):
         self.assertEqual(resolved, "llvmorg-21.1.8")
 
     def test_post_release_tag_rebuilds_until_post_wheel_exists(self):
-        for ref, base in (("llvmorg-22.1.8", "22.1.8"), ("llvmorg-23.1.6", "23.1.6")):
-            self.assertEqual(check_llvm.version_from_tag(ref), f"{base}.post1")
+        cases = (
+            ("llvmorg-22.1.8", "22.1.8", 2),
+            ("llvmorg-23.1.6", "23.1.6", 1),
+            ("llvmorg-23.1.8", "23.1.8", 1),
+        )
+        for ref, base, post in cases:
+            self.assertEqual(check_llvm.version_from_tag(ref), f"{base}.post{post}")
 
             build, resolved = check_llvm.should_build(
                 ref,
@@ -30,7 +35,7 @@ class CheckLlvmTest(unittest.TestCase):
                 ref,
                 [
                     f"halide_llvm-{base}-py3-none-any.whl",
-                    f"halide_llvm-{base}.post1-py3-none-any.whl",
+                    f"halide_llvm-{base}.post{post}-py3-none-any.whl",
                 ],
             )
             self.assertFalse(build)

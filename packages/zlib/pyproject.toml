@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "halide-zlib"
-version = "1.3.2"
+version = "1.3.2.post1"
 maintainers = [{ name = "Alex Reinking", email = "reinking@google.com" }]
 license = { file = "./repo/LICENSE" }
 readme = { file = "./repo/README", content-type = "text/plain" }

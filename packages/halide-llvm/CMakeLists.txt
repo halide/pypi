@@ -89,26 +89,35 @@ add_subdirectory("${LLVM_SOURCE_DIR}/llvm" llvm-build)
 # LLVMConfig.cmake calls find_package(ZLIB) for the ZLIB::ZLIB target that
 # LLVMSupport links to, after setting ZLIB_ROOT to the build-time value above.
 # Rewrite it so installed wheels locate the sibling halide-zlib package in
-# site-packages (while still honoring a caller-supplied ZLIB_ROOT).
+# site-packages via its CMake config package (bypassing toolchain FindZLIB
+# wrappers such as vcpkg's), while still honoring a caller-supplied ZLIB_ROOT
+# or pre-existing ZLIB::ZLIB target and falling back to find_package(ZLIB) if
+# halide-zlib's config file is absent.
 install(CODE "set(HALIDE_LLVM_BUILD_ZLIB_ROOT \"${ZLIB_ROOT}\")")
 install(CODE [[
     set(config "${CMAKE_INSTALL_PREFIX}/lib/cmake/llvm/LLVMConfig.cmake")
     file(READ "${config}" contents)
-    set(baked_line "set(ZLIB_ROOT ${HALIDE_LLVM_BUILD_ZLIB_ROOT})")
-    string(FIND "${contents}" "${baked_line}" at)
+    set(baked_snippet "set(ZLIB_ROOT ${HALIDE_LLVM_BUILD_ZLIB_ROOT})\n  find_package(ZLIB)")
+    string(FIND "${contents}" "${baked_snippet}" at)
     if (at EQUAL -1)
-        message(FATAL_ERROR "Did not find '${baked_line}' in ${config}")
+        message(FATAL_ERROR "Did not find '${baked_snippet}' in ${config}")
     endif ()
-    set(replacement [=[if(NOT ZLIB_ROOT)
+    set(replacement [=[if(NOT ZLIB_ROOT AND "$ENV{ZLIB_ROOT}" STREQUAL "" AND NOT TARGET ZLIB::ZLIB)
     get_filename_component(_halide_llvm_real "${LLVM_INSTALL_PREFIX}" REALPATH)
     get_filename_component(_halide_zlib_root "${_halide_llvm_real}/../../halide-zlib" ABSOLUTE)
     if(EXISTS "${_halide_zlib_root}")
       set(ZLIB_ROOT "${_halide_zlib_root}")
+      find_package(halide-zlib CONFIG QUIET
+        PATHS "${_halide_zlib_root}"
+        NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
     endif()
     unset(_halide_llvm_real)
     unset(_halide_zlib_root)
+  endif()
+  if(NOT TARGET ZLIB::ZLIB)
+    find_package(ZLIB)
   endif()]=])
-    string(REPLACE "${baked_line}" "${replacement}" contents "${contents}")
+    string(REPLACE "${baked_snippet}" "${replacement}" contents "${contents}")
     file(WRITE "${config}" "${contents}")
 ]])
 
