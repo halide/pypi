@@ -21,7 +21,11 @@ if (WIN32)
     set_target_properties(zlibstatic PROPERTIES OUTPUT_NAME zlibstatic)
 endif ()
 
+# Clear zlib's PUBLIC _LARGEFILE64_SOURCE=1 interface definition so ZLIB::ZLIB
+# matches CMake's FindZLIB module and does not inject extra -D flags into
+# consumers (which breaks GCC precompiled header reuse under -Werror=invalid-pch).
 set_target_properties(zlibstatic PROPERTIES EXPORT_NAME ZLIB)
+set_property(TARGET zlibstatic PROPERTY INTERFACE_COMPILE_DEFINITIONS)
 
 install(
     TARGETS zlibstatic

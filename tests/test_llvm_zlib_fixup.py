@@ -97,8 +97,10 @@ class LlvmZlibFixupTest(unittest.TestCase):
                 'message(STATUS "AFTER_LLVM_WRAPPER_CALLS=${VCPKG_ZLIB_WRAPPER_CALLED}")\n'
                 "find_package(ZLIB REQUIRED)\n"
                 "get_target_property(zlib_loc ZLIB::ZLIB IMPORTED_LOCATION_RELEASE)\n"
+                "get_target_property(zlib_defs ZLIB::ZLIB INTERFACE_COMPILE_DEFINITIONS)\n"
                 'message(STATUS "ZLIB_ROOT=${ZLIB_ROOT}")\n'
-                'message(STATUS "ZLIB_TARGET_LOC=${zlib_loc}")\n',
+                'message(STATUS "ZLIB_TARGET_LOC=${zlib_loc}")\n'
+                'message(STATUS "ZLIB_TARGET_DEFS=${zlib_defs}")\n',
                 encoding="utf-8",
             )
 
@@ -121,6 +123,7 @@ class LlvmZlibFixupTest(unittest.TestCase):
                 self.assertIn("AFTER_LLVM_WRAPPER_CALLS=0", result.stdout)
                 self.assertIn(f"ZLIB_ROOT={expected_root}", result.stdout)
                 self.assertIn(f"ZLIB_TARGET_LOC={expected_lib}", result.stdout)
+                self.assertIn("ZLIB_TARGET_DEFS=zlib_defs-NOTFOUND", result.stdout)
 
     def test_respects_caller_zlib_root_and_env(self):
         if shutil.which("cmake") is None:
