@@ -35,8 +35,9 @@ _EPOCH_COMMIT = "llvmorg-19-init"
 # Post-release suffixes for repackaged upstream LLVM tags (e.g. packaging or
 # build-configuration changes without a new upstream LLVM tag).
 POST_RELEASES: dict[str, int] = {
-    "llvmorg-22.1.8": 1,
+    "llvmorg-22.1.8": 2,
     "llvmorg-23.1.6": 1,
+    "llvmorg-23.1.8": 1,
 }
 
 
