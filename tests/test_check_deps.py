@@ -7,6 +7,28 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 import check_deps
 
 
+def _platform_wheel_tag(platform):
+    """A realistic wheel platform tag for one platform entry."""
+    if tag := platform.get("manylinux_plat"):
+        return tag
+    if tag := platform.get("wheel_plat"):
+        return tag
+    name = platform["platform"]
+    if name.endswith("-windows"):
+        return {"amd64": "win_amd64", "arm64": "win_arm64"}[platform["msvc_arch"]]
+    arch = "x86_64" if name.startswith("x86") else "arm64"
+    return f"macosx_11_0_{arch}"
+
+
+def released_assets(project, version, platforms=None):
+    """Wheel filenames for a fully released project across every platform."""
+    prefix = project.replace("-", "_")
+    return [
+        f"{prefix}-{version}-py3-none-{_platform_wheel_tag(p)}.whl"
+        for p in (platforms or check_deps.PLATFORMS)
+    ]
+
+
 class CheckDependenciesTest(unittest.TestCase):
     def test_only_missing_projects_get_platform_matrix_entries(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -22,9 +44,10 @@ class CheckDependenciesTest(unittest.TestCase):
                     f'[project]\nname = "{project}"\nversion = "{version}"\n'
                 )
 
+            released = released_assets("halide-flatbuffers", "23.5.26")
             matrix = check_deps.missing_package_matrix(
                 [flatbuffers, wabt],
-                lambda tag: tag == "halide-flatbuffers@23.5.26",
+                lambda tag: released if tag == "halide-flatbuffers@23.5.26" else [],
             )
 
         self.assertEqual(len(check_deps.PLATFORMS), len(matrix))
@@ -52,7 +75,7 @@ class CheckDependenciesTest(unittest.TestCase):
 
             matrix = check_deps.missing_package_matrix(
                 [v8],
-                lambda _: False,
+                lambda _: [],
                 platforms=check_deps.select_platforms(["x86-64-linux"]),
             )
 
